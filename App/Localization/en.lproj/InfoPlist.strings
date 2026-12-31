@@ -1,0 +1,5 @@
+"NSBluetoothAlwaysUsageDescription" = "XYLink uses Bluetooth to discover, pair, and connect to your CarLink head unit.";
+"NSLocalNetworkUsageDescription" = "XYLink needs local network access to join the head unit hotspot and transfer CarPlay video, audio, and touch input.";
+"NSLocationWhenInUseUsageDescription" = "XYLink only reads the current Wi-Fi network name during car Wi-Fi setup and never collects location coordinates.";
+"NSMicrophoneUsageDescription" = "XYLink uses the microphone to send Siri and call audio back when CarPlay requests voice input.";
+"NSPhotoLibraryAddUsageDescription" = "Save custom vehicle icon images to Photos only when you choose to save them.";

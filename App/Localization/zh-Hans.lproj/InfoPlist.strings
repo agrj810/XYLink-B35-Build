@@ -1,0 +1,5 @@
+"NSBluetoothAlwaysUsageDescription" = "星愿Link 使用蓝牙发现 CarLink 车机并完成连接与配对。";
+"NSLocalNetworkUsageDescription" = "星愿Link 需要访问本地网络，用于连接车机热点并传输 CarPlay 画面、声音和触控。";
+"NSLocationWhenInUseUsageDescription" = "星愿Link 仅在连接车机 Wi-Fi 组网时读取当前 Wi-Fi 名称，不收集位置坐标。";
+"NSMicrophoneUsageDescription" = "CarPlay 请求 Siri 或通话语音输入时，星愿Link 使用麦克风回传你的声音。";
+"NSPhotoLibraryAddUsageDescription" = "仅在你选择保存自定义车标图片时，将图片保存到相册。";

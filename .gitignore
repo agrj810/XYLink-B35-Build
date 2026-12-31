@@ -1,0 +1,13 @@
+.local/
+build/
+dist/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM/
+XYLink.xcodeproj/
+.DS_Store
+__pycache__/
+# MFi 身份材料（不得提交）
+Identity/*
+!Identity/README.md
