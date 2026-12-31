@@ -10,14 +10,15 @@ final class CarLinkVoice {
     private let outputFormat: AVAudioFormat
     private var converter: AVAudioConverter?
     private var inputFormat: AVAudioFormat?
-    private var pending = Data()
-    private var preroll = Data()
+    private var pending = ByteRingBuffer(capacity: 32768)
+    private var preroll = ByteRingBuffer(capacity: 6400)
     private let prerollBytes = 6400 // 200 ms * 16 kHz * 2 bytes
     private var nextPtsMs: Int64 = 0
     private var active = false
     private var activityGeneration = 0
     private var emittedFrames = 0
     private let frameBytes = 640 // 20 ms * 16 kHz * 2 bytes
+    private let maxPendingBytes = 9600 // 待发队列上限 300 ms，超出丢弃最旧字节，防后台定时器漂移无限积压
     /// 为 true 时（仅导航/提示音流 1 使用），静音填充包照常发送但不刷新语音流活跃计时，防止流 1 被续命导致音乐长时间被车机压低。
     private let ignoreSilentForActivity: Bool
     /// 导航/提示音流使用 60 ms 预缓冲 + 20 ms 定时送帧，吸收调度和网络抖动；通话/Siri 流保持原实时发送。
@@ -55,8 +56,8 @@ final class CarLinkVoice {
         queue.async { [weak self] in
             guard let self else { return }
             self.stopPaceTimer()
-            self.pending.removeAll(keepingCapacity: false)
-            self.preroll.removeAll(keepingCapacity: false)
+            self.pending.clear()
+            self.preroll.clear()
             self.nextPtsMs = 0
             self.paceStarted = false
             self.markInactive()
@@ -70,8 +71,8 @@ final class CarLinkVoice {
             converter.primeMethod = .none
             self.converter = converter
             self.inputFormat = buffer.format
-            self.pending.removeAll(keepingCapacity: true)
-            self.preroll.removeAll(keepingCapacity: true)
+            self.pending.clear()
+            self.preroll.clear()
             emittedFrames = 0
             onLog?(CWL("{1} 语音转换器就绪：{2} Hz / {3} 声道 → 16 kHz 单声道 S16LE", [label, String(describing: buffer.format.sampleRate), String(describing: buffer.format.channelCount)]))
         }
@@ -123,17 +124,15 @@ final class CarLinkVoice {
 
         if active {
             if !preroll.isEmpty {
-                // 不再对已被切过的 pending 做头部插入（Data.InlineSlice 上 insert(at: 0) 会触发 Swift 运行时 trap）。
-                // 统一新建 Data 依次拼接预卷、已有待发数据、本次编码，保持起音预卷语义不变。
-                var merged = Data(capacity: preroll.count + pending.count + encoded.count)
-                merged.append(preroll)
-                merged.append(pending)
-                merged.append(encoded)
-                pending = merged
-                preroll.removeAll(keepingCapacity: false)
-            } else {
-                pending.append(contentsOf: encoded)
+                // 预卷 + 已有待发 + 本次编码依次按纯字节写入环形缓冲，全程无 Data 切片/原地头部插入。
+                let existing = pending.snapshotBytes()
+                pending.clear()
+                pending.append(preroll.snapshotBytes())
+                pending.append(existing)
+                preroll.clear()
             }
+            pending.append(encoded)
+            pending.dropOldest(beyond: maxPendingBytes)
         } else {
             appendPreroll(encoded)
         }
@@ -179,8 +178,7 @@ final class CarLinkVoice {
             paceStarted = true
         }
         guard pending.count >= frameBytes else { return }
-        let frame = Data(pending.prefix(frameBytes))
-        pending.removeFirst(frameBytes)
+        let frame = pending.readFrame(frameBytes)
         if nextPtsMs == 0 { nextPtsMs = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
         emit(frame, nextPtsMs)
         nextPtsMs += 20
@@ -192,8 +190,7 @@ final class CarLinkVoice {
         let now = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
         if nextPtsMs == 0 || now - nextPtsMs > 500 || nextPtsMs > now + 500 { nextPtsMs = now }
         while pending.count >= frameBytes {
-            let frame = Data(pending.prefix(frameBytes))
-            pending.removeFirst(frameBytes)
+            let frame = pending.readFrame(frameBytes)
             emit(frame, nextPtsMs)
             nextPtsMs += 20
             emittedFrames += 1
@@ -225,23 +222,20 @@ final class CarLinkVoice {
         guard active else { return }
         active = false
         stopPaceTimer()
-        pending.removeAll(keepingCapacity: true)
-        preroll.removeAll(keepingCapacity: true)
+        pending.clear()
+        preroll.clear()
         nextPtsMs = 0
         onLog?(CWL("{1} 语音通道停止活跃（共送入 {2} 帧）", [label, String(describing: emittedFrames)]))
         onActiveChange?(false)
     }
 
-    private func appendPreroll(_ data: Data) {
+    private func appendPreroll(_ data: [UInt8]) {
+        // 环形缓冲容量即 200 ms，超出容量自动丢弃最旧字节，只保留最近起音预卷。
         preroll.append(data)
-        if preroll.count > prerollBytes {
-            // 避免对 Data 原地 removeFirst 产生切片表示，直接重建为最近 200 ms 的独立 Data。
-            preroll = Data(preroll.suffix(prerollBytes))
-        }
     }
 
-    private static func encodeSamples(_ samples: UnsafePointer<Float>, count: Int) -> Data {
-        var encoded = Data()
+    private static func encodeSamples(_ samples: UnsafePointer<Float>, count: Int) -> [UInt8] {
+        var encoded = [UInt8]()
         encoded.reserveCapacity(count * 2)
         for index in 0..<count {
             let value = samples[index].isFinite ? max(-1, min(1, samples[index])) : 0
@@ -253,6 +247,103 @@ final class CarLinkVoice {
             encoded.append(UInt8(bits >> 8))
         }
         return encoded
+    }
+
+    /// 固定容量环形字节缓冲：内部只有连续 [UInt8]，无 Data 切片表示，读取/写入永不触发 InlineSlice trap。
+    private struct ByteRingBuffer {
+        private var storage: [UInt8]
+        private var head = 0
+        private var length = 0
+        private let capacity: Int
+
+        init(capacity: Int) {
+            self.capacity = max(1, capacity)
+            self.storage = [UInt8](repeating: 0, count: max(1, capacity))
+        }
+
+        var count: Int { length }
+        var isEmpty: Bool { length == 0 }
+
+        mutating func clear() {
+            head = 0
+            length = 0
+        }
+
+        mutating func append(_ bytes: [UInt8]) {
+            guard !bytes.isEmpty else { return }
+            bytes.withUnsafeBufferPointer { ptr in
+                if let base = ptr.baseAddress { appendBytes(base, count: ptr.count) }
+            }
+        }
+
+        mutating func dropOldest(beyond maxBytes: Int) {
+            let excess = max(0, length - max(0, maxBytes))
+            guard excess > 0 else { return }
+            head = (head + excess) % capacity
+            length -= excess
+            if length == 0 { head = 0 }
+        }
+
+        mutating func readFrame(_ n: Int) -> Data {
+            let take = min(n, length)
+            guard take > 0 else { return Data() }
+            var bytes = [UInt8](repeating: 0, count: take)
+            bytes.withUnsafeMutableBufferPointer { dst in
+                storage.withUnsafeBufferPointer { src in
+                    let s = src.baseAddress!
+                    let d = dst.baseAddress!
+                    let first = min(take, capacity - head)
+                    memcpy(d, s + head, first)
+                    if first < take { memcpy(d + first, s, take - first) }
+                }
+            }
+            head = (head + take) % capacity
+            length -= take
+            if length == 0 { head = 0 }
+            return Data(bytes)
+        }
+
+        func snapshotBytes() -> [UInt8] {
+            guard length > 0 else { return [] }
+            var out = [UInt8](repeating: 0, count: length)
+            out.withUnsafeMutableBufferPointer { dst in
+                storage.withUnsafeBufferPointer { src in
+                    let s = src.baseAddress!
+                    let d = dst.baseAddress!
+                    let first = min(length, capacity - head)
+                    memcpy(d, s + head, first)
+                    if first < length { memcpy(d + first, s, length - first) }
+                }
+            }
+            return out
+        }
+
+        private mutating func appendBytes(_ src: UnsafePointer<UInt8>, count n: Int) {
+            guard n > 0 else { return }
+            if n >= capacity {
+                let tail = src.advanced(by: n - capacity)
+                storage.withUnsafeMutableBufferPointer { dst in
+                    if let base = dst.baseAddress { memcpy(base, tail, capacity) }
+                }
+                head = 0
+                length = capacity
+                return
+            }
+            let overflow = max(0, length + n - capacity)
+            if overflow > 0 {
+                head = (head + overflow) % capacity
+                length -= overflow
+            }
+            let start = (head + length) % capacity
+            storage.withUnsafeMutableBufferPointer { dst in
+                if let base = dst.baseAddress {
+                    let first = min(n, capacity - start)
+                    memcpy(base + start, src, first)
+                    if first < n { memcpy(base, src.advanced(by: first), n - first) }
+                }
+            }
+            length += n
+        }
     }
 
     private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {

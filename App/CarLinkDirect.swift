@@ -340,6 +340,8 @@ final class CarLinkOutput {
     @discardableResult
     func configureVoice(stream: UInt32 = 1, sampleRate: UInt32 = 16000, channels: UInt8 = 1) -> Bool {
         #if CARLINK_DIRECT
+        voiceSessionLock.lock()
+        defer { voiceSessionLock.unlock() }
         guard let session else { return false }
         return cm_link_voice_config(session, stream, sampleRate, channels)
         #else
@@ -360,6 +362,8 @@ final class CarLinkOutput {
 
     func stopVoice(stream: UInt32 = 1) {
         #if CARLINK_DIRECT
+        voiceSessionLock.lock()
+        defer { voiceSessionLock.unlock() }
         guard let session else { return }
         // 只释放指定语音流；车机麦克风由通话/Siri 通道的 setMicrophone 单独管理，
         // 不能在导航提示音结束时误关掉正在通话的上行麦克风。

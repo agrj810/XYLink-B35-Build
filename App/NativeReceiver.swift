@@ -184,9 +184,11 @@ func start(configuration: ReceiverConfiguration, identity: AccessoryIdentity, ad
                         let alertReady = true
                         let callReady = true
                         if alertReady {
-                            let alertOutput = self.carLinkOutput
-                            let voice = CarLinkVoice(label: "导航/提示音(流1)", ignoreSilentForActivity: true, paced: true) { [weak alertOutput] data, pts in
-                                alertOutput?.appendVoice(data, ptsMs: pts, stream: 1)
+                            let voice = CarLinkVoice(label: "导航/提示音(流1)", ignoreSilentForActivity: true, paced: true) { [weak self] data, pts in
+                                self?.queue.async { [weak self] in
+                                    guard let self, self.generation == run else { return }
+                                    self.carLinkOutput.appendVoice(data, ptsMs: pts, stream: 1)
+                                }
                             }
                             voice.onLog = { [weak self] message in self?.log(message) }
                             voice.onActiveChange = { [weak self] active in

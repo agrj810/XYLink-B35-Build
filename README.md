@@ -3,7 +3,15 @@
 面向 **吉利星愿（2025 款）** 车机的 iPhone 端 **CarLink 单模投屏**开源实现：由 iPhone 自己跑起本机 CarPlay 会话，再把 CarPlay 编码画面原帧经 CarLink（OpenXPlay-Stream `oxp-clink`）推送到星愿车机，并回传触控、音乐、导航语音、通话/Siri 语音与车机麦克风。
 
 > 适用设备：iPhone（arm64）、iOS 16.0 及以上，未签名 IPA 通过 **TrollStore** 安装。
-> 当前版本：**1.0.0（build 35）**。
+> 当前版本：**1.0.0（build 36）**。
+
+---
+
+## 界面截图
+
+| App 界面 | 车机界面 |
+| --- | --- |
+| <img src="screenshots/app-home.png" width="280" alt="星愿Link App 界面"> | <img src="screenshots/carplay-screen.png" width="560" alt="星愿Link 车机 CarPlay 界面"> |
 
 ---
 
@@ -15,7 +23,6 @@
 2. 复用原版无线 CarPlay iAP2 `0x5703` 配置通道完成**车机 Wi-Fi 无感组网**（不调用 `NEHotspotConfigurationManager.apply`），配合 6 位配对码完成首次配对；
 3. 通过 CarLink 直连通道（`xylink_link` Rust 静态库）把 CarPlay 画面原帧送给车机出画，触控反向回传，音频分音乐 / 导航提示音 / 通话 Siri 多路送车机。
 
-整个过程只使用 CarLink 一种连接方式，不包含 CarLife、HiCar、Flyme Link 或摩托车仪表/BMS 等其他协议。
 
 ---
 
@@ -85,7 +92,7 @@ bash ci/build.sh
 
 见 [CHANGELOG.md](CHANGELOG.md)。
 
-当前 **1.0.0（build 35）**：统一工程命名为 XYLink / xylink，清理非源码资料；功能与 build 34 相同（含「支持作者」页、TTS 导航语音起音与闪退修复、4 个状态节点）。
+当前 **1.0.0（build 36）**：修复流 1 定时送帧队列 `Data` 切片在第二次导航起音时触发 Swift 运行时崩溃的问题（改为固定容量环形字节缓冲），并统一流 1 语音登记/送包/释放的队列串行与 session 锁保护。
 
 ---
 

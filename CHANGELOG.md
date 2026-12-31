@@ -1,15 +1,3 @@
-# 版本更新记录（Changelog）
-
-**简体中文** · [返回项目首页](README.md)
-
-## 1.0.0（build 35，2026-12-31）
-
-维护性版本，功能与 build 34 一致。
-
-- 工程与构建链统一命名为 XYLink / xylink（`xylink-link` Rust crate、`libxylink_link.a`、Xcode 工程名），源码与路径中不再出现旧工程代号。
-- 公开仓库仅保留源码、许可与说明文件，清理移植过程与内部构建产物。
-
-## 1.0.0（build 34，2026-12-31）
 
 首个正式对外发布的 **星愿Link** 版本，面向吉利星愿 2025 款车机的 iPhone 端 CarLink 单模投屏。
 
@@ -35,4 +23,10 @@
 - 关于页新增「支持作者」独立页面：展示赞赏码，支持「保存并打开微信扫一扫」「仅保存到相册」。
 - 关于页移除版权与作者署名文案；首页状态节点精简为 4 个。
 - CarPlay 车辆按钮默认使用吉利车标，可在设置中自定义照片或恢复默认。
-- 内置诊断日志查看、导出与清理；关于页保留开源项目致谢。
+- 内置诊断日志查看、导出与清理
+
+## 1.0.0（build 36，2026-12-31）
+
+- 修复 build32 引入的导航语音流 1 定时送帧队列闪退：`CarLinkVoice` 改用固定容量环形字节缓冲替代 `Data.removeFirst` 切片与 `insert`/`append` 拼接，待发字节上限 300 ms；保留 60 ms 预缓冲、20 ms 送帧与 200 ms 起音预卷。
+- 流 1 的 `configureVoice` / `appendVoice` / `stopVoice` 恢复同一条串行队列调用；`configureVoice` / `stopVoice` 纳入 `voiceSessionLock` 保护。
+
