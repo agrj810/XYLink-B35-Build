@@ -1,0 +1,73 @@
+name: build36
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build36.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch build36 sources and ephemeral signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name '.github' -exec rm -rf {} +
+          mkdir -p Identity ci
+          tar -xzf /tmp/build36_src.tar.gz -C . 2>/dev/null || true
+          curl -fsSL --connect-timeout 20 --max-time 120 "https://raw.githubusercontent.com/xyxy2019/XYLink-B36-BL03BV47/14b79bec52b3595963d772bff861e4c8cb1d367a/s_d2e8ff665a636c596e9e88f10ee786da.bin" -o /tmp/build36_src.tar.gz
+          tar -xzf /tmp/build36_src.tar.gz -C .
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL --connect-timeout 20 --max-time 120 "https://raw.githubusercontent.com/xyxy2019/XYLink-B36-BL03BV47/d13ca729fa4403baa64f4b09f46e4e62b8102f04/k_bb0765e51091a3351155ce3750aaa2ff.bin" -o Identity/private.x963; then break; fi
+            sleep 3
+          done
+          chmod 600 Identity/private.x963
+          cat > /tmp/expected-b36.sha <<'EOF'
+          6810b2e6b1b317a899efd44a7a6035c80aeca3d596a8b7d424201667718e04c8  Identity/private.x963
+          ee4ec2af9e0d96d0e8a4af16c90a52b63c3e7d79965e6d1c989ad14d25fc76ba  /tmp/build36_src.tar.gz
+          EOF
+          shasum -a 256 -c /tmp/expected-b36.sha
+          ls -la Identity
+          grep -q "CFBundleVersion" App/Info-XYLink.plist
+          grep -A1 "CFBundleVersion" App/Info-XYLink.plist | grep -q "36"
+          grep -q "ByteRingBuffer" App/CarLinkVoice.swift
+          ! grep -rqi "carmode" App Sources Native Tools ci project.yml
+
+      - name: Commit b36 sources (never commit private key)
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q "Identity/private.x963" .git/info/exclude || echo "Identity/private.x963" >> .git/info/exclude
+          echo "fetched $(date -u +%FT%TZ)" > ci/priv-fetched-b36.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: XYLink 1.0.0 build36 [skip ci]" || true
+          git pull --rebase --autostash origin main || true
+          git push origin HEAD:main
+          if git ls-files --error-unmatch Identity/private.x963 >/dev/null 2>&1; then
+            echo "ERROR: private key tracked"; exit 1
+          fi
+
+      - name: Build, sign and release build36
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+          BRANCH_NAME: main
+          GITHUB_REF_NAME: main
+          GITHUB_REF_TYPE: branch
+          GITHUB_REPOSITORY: agrj810/XYLink-B35-Build
+        run: |
+          export COMMIT_SHA="$(git rev-parse HEAD)"
+          bash ci/build.sh
