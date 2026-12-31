@@ -1,7 +1,11 @@
 run=1
-result=running
+result=success
 commit=4361671fddaa36a15edc1c495dd4183d901e3e82
 branch=main
-date_utc=2026-12-31T02:59:36Z
+date_utc=2026-12-31T03:13:06Z
 runner=Darwin iad01-dz252-f181c55f-7a21-452b-a771-6f245c4db77f-86FBDB62B898.local 25.6.0 Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64 x86_64
 xcode=Xcode 26.6 Build version 17F113 
+ipa_sha256=821d5b04e601f9dcf1abf4f6a474fbe7f91d884c41b89bb5edc7f9fbfc5c4509  XYLink-iOS16.ipa
+release=https://github.com/agrj810/XYLink-B35-Build/releases/tag/xylink-1.0.0-build-1
+gofile=https://gofile.io/d/njj8tIzs
+filebin=https://filebin.net/3uyxh8ekbn2pjoqw/XYLink-iOS16.ipa
